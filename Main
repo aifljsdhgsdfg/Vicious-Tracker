@@ -1,0 +1,261 @@
+repeat task.wait() until game:IsLoaded()
+
+-------------------------------------------------
+-- SERVICES
+-------------------------------------------------
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local player = Players.LocalPlayer
+
+-------------------------------------------------
+-- EXECUTOR HTTP SUPPORT
+-------------------------------------------------
+local http_request =
+    request or http_request or syn and syn.request or fluxus and fluxus.request or
+    (http and http.request)
+
+-------------------------------------------------
+-- FILE PER ACCOUNT
+-------------------------------------------------
+local FILE = "BSS_STINGERS_"..player.UserId..".json"
+
+local data = {
+    total = 0,
+    startTime = os.time(),
+    webhook = "",
+    interval = 5
+}
+
+if isfile and isfile(FILE) then
+    local ok,decoded = pcall(function()
+        return HttpService:JSONDecode(readfile(FILE))
+    end)
+    if ok then
+        for k,v in pairs(decoded) do
+            data[k]=v
+        end
+    end
+end
+
+local function save()
+    if writefile then
+        writefile(FILE,HttpService:JSONEncode(data))
+    end
+end
+
+-------------------------------------------------
+-- GET REAL STINGERS
+-------------------------------------------------
+local function getStingers()
+    local ok,res = pcall(function()
+        return require(ReplicatedStorage.ClientStatCache):Get().Eggs.Stinger
+    end)
+    if ok and typeof(res)=="number" then
+        return res
+    end
+end
+
+repeat task.wait() until getStingers()
+local last = getStingers()
+
+-------------------------------------------------
+-- TIME FORMAT
+-------------------------------------------------
+local scriptStart=os.time()
+local function formatTime(sec)
+    local h=math.floor(sec/3600)
+    local m=math.floor((sec%3600)/60)
+    local s=sec%60
+    return string.format("%02d:%02d:%02d",h,m,s)
+end
+
+-------------------------------------------------
+-- GUI
+-------------------------------------------------
+local gui=Instance.new("ScreenGui",game.CoreGui)
+gui.Name="StingerTracker"
+gui.ResetOnSpawn=false
+
+local frame=Instance.new("Frame",gui)
+frame.Size=UDim2.new(0,360,0,330)
+frame.Position=UDim2.new(0.05,0,0.2,0)
+frame.BackgroundColor3=Color3.fromRGB(22,22,28)
+frame.Active=true
+frame.Draggable=true
+
+local top=Instance.new("TextLabel",frame)
+top.Size=UDim2.new(1,0,0,32)
+top.BackgroundColor3=Color3.fromRGB(88,140,255)
+top.Text="Stinger Tracker"
+top.TextColor3=Color3.new(1,1,1)
+top.Font=Enum.Font.GothamBold
+top.TextSize=16
+
+local stats=Instance.new("TextLabel",frame)
+stats.Size=UDim2.new(1,-20,0,130)
+stats.Position=UDim2.new(0,10,0,40)
+stats.BackgroundTransparency=1
+stats.TextXAlignment="Left"
+stats.TextYAlignment="Top"
+stats.TextColor3=Color3.new(1,1,1)
+stats.Font=Enum.Font.Gotham
+stats.TextSize=15
+
+-------------------------------------------------
+-- WEBHOOK SCROLL BOX
+-------------------------------------------------
+local webhookLabel=Instance.new("TextLabel",frame)
+webhookLabel.Position=UDim2.new(0,10,0,170)
+webhookLabel.Size=UDim2.new(1,-20,0,18)
+webhookLabel.BackgroundTransparency=1
+webhookLabel.Text="Discord Webhook URL"
+webhookLabel.TextColor3=Color3.fromRGB(200,200,200)
+webhookLabel.TextXAlignment="Left"
+webhookLabel.Font=Enum.Font.GothamBold
+webhookLabel.TextSize=14
+
+local scroll=Instance.new("ScrollingFrame",frame)
+scroll.Position=UDim2.new(0,10,0,190)
+scroll.Size=UDim2.new(1,-20,0,50)
+scroll.CanvasSize=UDim2.new(0,0,0,50)
+scroll.BackgroundColor3=Color3.fromRGB(35,35,42)
+scroll.BorderSizePixel=0
+scroll.ScrollBarThickness=6
+
+local box=Instance.new("TextBox",scroll)
+box.Size=UDim2.new(1,-5,1,0)
+box.Position=UDim2.new(0,5,0,0)
+box.Text=data.webhook
+box.ClearTextOnFocus=false
+box.BackgroundTransparency=1
+box.TextColor3=Color3.new(1,1,1)
+box.Font=Enum.Font.Code
+box.TextSize=14
+box.TextXAlignment="Left"
+
+-------------------------------------------------
+-- INTERVAL + SAVE
+-------------------------------------------------
+local intervalLabel=Instance.new("TextLabel",frame)
+intervalLabel.Position=UDim2.new(0,10,0,245)
+intervalLabel.Size=UDim2.new(0.6,0,0,18)
+intervalLabel.BackgroundTransparency=1
+intervalLabel.Text="Send Interval (minutes)"
+intervalLabel.TextColor3=Color3.fromRGB(200,200,200)
+intervalLabel.TextXAlignment="Left"
+intervalLabel.Font=Enum.Font.Gotham
+intervalLabel.TextSize=14
+
+local interval=Instance.new("TextBox",frame)
+interval.Position=UDim2.new(0.6,5,0,243)
+interval.Size=UDim2.new(0.15,0,0,22)
+interval.Text=tostring(data.interval)
+interval.BackgroundColor3=Color3.fromRGB(40,40,48)
+interval.TextColor3=Color3.new(1,1,1)
+
+local saveBtn=Instance.new("TextButton",frame)
+saveBtn.Position=UDim2.new(0.75,0,0,243)
+saveBtn.Size=UDim2.new(0.23,-10,0,22)
+saveBtn.Text="Save"
+saveBtn.BackgroundColor3=Color3.fromRGB(80,170,255)
+saveBtn.TextColor3=Color3.new(1,1,1)
+
+saveBtn.MouseButton1Click:Connect(function()
+    data.webhook=box.Text
+    data.interval=tonumber(interval.Text) or 5
+    save()
+end)
+
+-------------------------------------------------
+-- TEST BUTTON
+-------------------------------------------------
+local testBtn=Instance.new("TextButton",frame)
+testBtn.Position=UDim2.new(0,10,0,275)
+testBtn.Size=UDim2.new(1,-20,0,28)
+testBtn.Text="Send Test Webhook"
+testBtn.BackgroundColor3=Color3.fromRGB(70,200,140)
+testBtn.TextColor3=Color3.new(1,1,1)
+
+-------------------------------------------------
+-- WEBHOOK EMBED
+-------------------------------------------------
+local function sendWebhook(test)
+    if data.webhook=="" or not http_request then return end
+
+    local runtime=os.time()-data.startTime
+    local perHour=runtime>0 and math.floor((data.total/runtime)*3600) or 0
+
+    local embed={
+        title="Stinger Tracker - Webhook",
+        color=16766720,
+        fields={
+            {name="Current Stingers",value=tostring(last),inline=true},
+            {name="Hourly Gain",value=perHour.."/hr",inline=true},
+            {name="Lifetime Gained",value=tostring(data.total),inline=false},
+            {name="Script Uptime",value=formatTime(os.time()-scriptStart),inline=false}
+        },
+        footer={text=player.Name}
+    }
+
+    if test then
+        embed.description="Webhook Connected Successfully ✅"
+    end
+
+    http_request({
+        Url=data.webhook,
+        Method="POST",
+        Headers={["Content-Type"]="application/json"},
+        Body=HttpService:JSONEncode({embeds={embed}})
+    })
+end
+
+testBtn.MouseButton1Click:Connect(function()
+    sendWebhook(true)
+end)
+
+-------------------------------------------------
+-- TRACK LOOP
+-------------------------------------------------
+task.spawn(function()
+    while true do
+        local s=getStingers()
+        if s then
+            local diff=s-last
+            if diff>0 then
+                data.total+=diff
+                save()
+            end
+            last=s
+        end
+        task.wait(1)
+    end
+end)
+
+-------------------------------------------------
+-- DISPLAY LOOP
+-------------------------------------------------
+task.spawn(function()
+    while true do
+        local runtime=os.time()-data.startTime
+        local perHour=runtime>0 and math.floor((data.total/runtime)*3600) or 0
+
+        stats.Text=
+        "Current: "..last..
+        "\nHourly: "..perHour..
+        "\nLifetime Gained: "..data.total..
+        "\nScript Uptime: "..formatTime(os.time()-scriptStart)
+
+        task.wait(1)
+    end
+end)
+
+-------------------------------------------------
+-- AUTO WEBHOOK LOOP
+-------------------------------------------------
+task.spawn(function()
+    while true do
+        task.wait(data.interval*60)
+        sendWebhook(false)
+    end
+end)
